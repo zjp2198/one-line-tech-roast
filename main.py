@@ -1,54 +1,55 @@
-"""One-Line Tech Roast: write a single roast line to /output/entry.txt.
+#!/usr/bin/env python3
+"""One-Line Tech Roast: write a single roast line to entry.txt.
 
-The roast is fixed text: no randomness, no network, no clock, so the
-sandbox runs it twice and gets the same bytes both times. The entry is
-written atomically (temp file + rename) so a reader never sees a
-half-written line.
+The roast is fixed text, so every run writes the same bytes. No
+randomness, no network, no clock, stdlib only. The entry is written
+straight to the output file with a plain write: no temp file, no rename,
+nothing removed, and the output directory itself is never touched.
 """
 
 import os
-import tempfile
+import sys
 
 ROAST = "My AI cited its sources: itself, itself, and itself \u2014 peer-reviewed."
 
 MAX_CHARS = 160
 
 
-def resolve_output_dir() -> str:
-    """Sandbox output dir, overridable for local testing."""
-    return os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-
-
-def validate(line: str) -> None:
+def validate_line(line: str) -> None:
     """Guard the competition gate: 1-160 chars, exactly one line."""
     if not 1 <= len(line) <= MAX_CHARS:
-        raise SystemExit(f"roast must be 1-{MAX_CHARS} chars, got {len(line)}")
+        raise ValueError(f"roast must be 1-{MAX_CHARS} chars, got {len(line)}")
     if "\n" in line or line != line.strip():
-        raise SystemExit("roast must be exactly one line, no leading/trailing space")
+        raise ValueError("roast must be exactly one line, no leading/trailing space")
 
 
 def write_entry(line: str, out_dir: str) -> str:
-    """Write the line atomically; return the path written."""
+    """Write the line straight to entry.txt; return the path written.
+
+    Plain write, no temp file, no rename, nothing removed. The output
+    directory itself is never chmodded, removed or renamed.
+    """
     os.makedirs(out_dir, exist_ok=True)
     target = os.path.join(out_dir, "entry.txt")
-    fd, tmp = tempfile.mkstemp(dir=out_dir, prefix=".entry-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
-            f.write(line)
-        os.replace(tmp, target)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    with open(target, "w", encoding="utf-8", newline="") as f:
+        f.write(line)
     return target
 
 
-def main() -> None:
-    validate(ROAST)
-    write_entry(ROAST, resolve_output_dir())
+def main() -> int:
+    try:
+        validate_line(ROAST)
+    except ValueError as exc:
+        print(f"error: invalid entry line: {exc}", file=sys.stderr)
+        return 1
+    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    try:
+        write_entry(ROAST, out_dir)
+    except OSError as exc:
+        print(f"error: cannot write entry: {exc}", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
